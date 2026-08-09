@@ -12,13 +12,35 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
 from config import settings
 from worker import worker_loop
 
+LOG_DIR = Path(__file__).resolve().parent / 'logs'
+LOG_DIR.mkdir(exist_ok=True)
+
 logger = logging.getLogger(__name__)
+
+
+def _setup_logging():
+    """服务进程日志：写 logs/service.log + 控制台。"""
+    fmt = logging.Formatter('%(asctime)s | %(levelname)s | %(name)s | %(message)s')
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    if not any(isinstance(h, RotatingFileHandler) for h in root.handlers):
+        fh = RotatingFileHandler(str(LOG_DIR / 'service.log'),
+                                 maxBytes=10 * 1024 * 1024, backupCount=5, encoding='utf-8')
+        fh.setFormatter(fmt)
+        root.addHandler(fh)
+        sh = logging.StreamHandler()
+        sh.setFormatter(fmt)
+        root.addHandler(sh)
+
+
+_setup_logging()
 
 
 def _now() -> datetime:
@@ -96,6 +118,7 @@ class TaskManager:
                 created_at=_now(),
             )
             self._tasks[task_id] = record
+        logger.info(f'提交任务 {task_id} | 文件: {file_name} | 队列待处理: {pending + 1}')
         return record
 
     def enqueue(self, record: TaskRecord) -> None:
@@ -105,6 +128,7 @@ class TaskManager:
             'input_path': str(record.input_path),
             'output_dir': str(record.task_dir / 'output'),
         })
+        logger.info(f'任务入队 {record.task_id}')
 
     def get(self, task_id: str) -> Optional[TaskRecord]:
         with self._lock:
@@ -158,6 +182,7 @@ class TaskManager:
                 if kind == 'running':
                     r.status = 'running'
                     r.started_at = _now()
+                    logger.info(f'任务开始 {task_id} | 文件: {r.file_name}')
                 elif kind == 'succeeded':
                     r.status = 'succeeded'
                     r.result = payload

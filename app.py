@@ -12,11 +12,14 @@
   GET    /healthz
 """
 import json
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger('app')
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -133,6 +136,7 @@ async def create_task(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail='文件不是有效的 PDF（魔数校验失败）')
 
     task_manager.enqueue(record)
+    logger.info(f'POST /tasks | 文件: {filename} | task_id: {record.task_id}')
     return TaskCreated(
         task_id=record.task_id,
         status='pending',
@@ -197,6 +201,7 @@ def download(task_id: str, rel_path: str):
     if not fpath.is_file():
         raise HTTPException(status_code=404, detail='文件不存在')
     media = 'application/json' if fpath.suffix == '.json' else 'text/markdown' if fpath.suffix == '.md' else 'application/octet-stream'
+    logger.info(f'GET /download | task: {task_id} | 文件: {rel}')
     return FileResponse(fpath, media_type=media, filename=fpath.name)
 
 

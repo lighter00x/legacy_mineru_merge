@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 # 必须在 import magic_pdf 前设置
@@ -22,9 +23,28 @@ os.environ['CUDA_VISIBLE_DEVICES'] = os.getenv('GPU', '4')
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import settings  # noqa: E402
 
-logging.basicConfig(level=logging.INFO,
-                    format='%(asctime)s | %(levelname)s | %(name)s | %(message)s')
+_LOG_DIR = Path(__file__).resolve().parent / 'logs'
+_LOG_DIR.mkdir(exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s | %(levelname)s | %(name)s | %(message)s',
+    handlers=[
+        logging.FileHandler(_LOG_DIR / 'worker.log', encoding='utf-8'),
+        logging.StreamHandler(),
+    ],
+)
 logger = logging.getLogger('worker')
+
+
+def _task_log(task: dict, message: str):
+    """写每个任务的操作记录到 {task_dir}/task.log。"""
+    try:
+        task_dir = Path(task['output_dir']).parent
+        ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        with open(task_dir / 'task.log', 'a', encoding='utf-8') as f:
+            f.write(f'[{ts}] {message}\n')
+    except Exception:
+        pass
 
 
 def _collect_files(root) -> list:
@@ -100,9 +120,11 @@ def _process_batch(tasks: list, result_queue):
         for t in tasks:
             try:
                 summary = _merge_one(t, parse_tmp)
+                _task_log(t, f'解析+合并完成 | doc_out: {summary["doc_out"]} | 文件数: {len(summary["files"])}')
                 result_queue.put(('succeeded', t['task_id'], summary))
             except Exception as e:
                 logger.exception(f'[{t["task_id"]}] 合并失败: {e}')
+                _task_log(t, f'失败: {e}')
                 result_queue.put(('failed', t['task_id'], str(e)))
     finally:
         shutil.rmtree(parse_tmp, ignore_errors=True)
@@ -128,6 +150,7 @@ def worker_loop(task_queue, result_queue, stop_event):
 
         for t in batch:
             result_queue.put(('running', t['task_id'], None))
+            _task_log(t, f'开始处理 | batch={len(batch)}篇 | 文件: {t["file_name"]}')
         logger.info(f'处理 batch: {len(batch)} 篇')
         try:
             _process_batch(batch, result_queue)
@@ -135,4 +158,5 @@ def worker_loop(task_queue, result_queue, stop_event):
             logger.exception('batch 处理失败')
             for t in batch:
                 result_queue.put(('failed', t['task_id'], str(e)))
+                _task_log(t, f'batch 处理失败: {e}')
     logger.info('worker 退出')

@@ -12,3 +12,4 @@ output/
 
 # 服务任务数据
 tasks_root/
+logs/
