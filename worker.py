@@ -76,18 +76,19 @@ def _merge_one(task: dict, parse_tmp: str) -> dict:
     doc_out = Path(task['output_dir']) / stem / 'auto'
     doc_out.mkdir(parents=True, exist_ok=True)
 
-    # 归拢解析产物到 {文件名}/auto/
+    # 归拢解析产物到 {文档名}/auto/，文件名去掉 .pdf 前缀（docA.pdf_middle.json → docA_middle.json）
     for f in auto_src.iterdir():
         if f.is_file():
-            shutil.copy2(f, doc_out / f.name)
+            new_name = (stem + f.name[len(file_name):]) if f.name.startswith(file_name) else f.name
+            shutil.copy2(f, doc_out / new_name)
     img_src = auto_src / 'images'
     if img_src.is_dir():
         shutil.copytree(img_src, doc_out / 'images', dirs_exist_ok=True)
 
-    middle_json = auto_src / f'{file_name}_middle.json'
+    middle_json = doc_out / f'{stem}_middle.json'
     if not middle_json.exists():
         raise FileNotFoundError(f'middle.json 未找到: {middle_json}')
-    origin_pdf = auto_src / f'{file_name}_origin.pdf'
+    origin_pdf = doc_out / f'{stem}_origin.pdf'
 
     run_pipeline(
         middle_json_path=str(middle_json),
