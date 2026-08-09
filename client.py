@@ -44,15 +44,27 @@ def wait(url, task_id, timeout):
     raise TimeoutError(f'任务 {timeout}s 内未完成')
 
 
+def _base_dir(doc_out):
+    """从 doc_out（如 .../output/docA.pdf/auto）提取 mineru 默认前缀 {文件名}/auto。"""
+    parts = [p for p in str(doc_out).replace('\\', '/').split('/') if p]
+    if len(parts) >= 2:
+        return '/'.join(parts[-2:])
+    return ''
+
+
 def save_result(url, task_id, doc_out, save_dir):
     resp = requests.get(f'{url}/api/v1/tasks/{task_id}/result', timeout=120)
     resp.raise_for_status()
     files = resp.json().get('files', [])
+    base = _base_dir(doc_out)  # 如 docA.pdf/auto，保持 mineru 默认结构
     saved = []
     for f in files:
         rel = f['path']
         safe = [p for p in rel.replace('\\', '/').split('/') if p and p not in ('.', '..')]
-        dest = save_dir.joinpath(*safe)
+        if base:
+            dest = save_dir.joinpath(*base.split('/'), *safe)
+        else:
+            dest = save_dir.joinpath(*safe)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if 'content' in f:
             # 文本/JSON：直接写内容
