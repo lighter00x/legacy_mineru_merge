@@ -28,6 +28,10 @@ class Settings:
     force_no_weights_only: bool = True      # TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
     hf_hub_offline: bool = True             # HF_HUB_OFFLINE=1
 
+    # 动态 batch
+    batch_max_size: int = 4                 # 最多攒几个 PDF 一批
+    batch_max_wait: float = 5.0             # 队列空时等多久（秒）
+
 
 def _load() -> Settings:
     return Settings(
@@ -40,6 +44,8 @@ def _load() -> Settings:
         task_ttl_hours=_env_int("TASK_TTL_HOURS", 24),
         cleanup_interval_seconds=_env_int("CLEANUP_INTERVAL", 3600),
         gpu=os.getenv("GPU", "4"),
+        batch_max_size=_env_int("BATCH_MAX_SIZE", 4),
+        batch_max_wait=float(os.getenv("BATCH_MAX_WAIT", "5.0")),
     )
 
 

@@ -1,28 +1,24 @@
 """
 后台任务管理：TaskManager。
 
-worker 通过 subprocess 调用 full_pipeline.sh（mineru 环境：magic_pdf 解析 + VLM 合并 + 导出），
-输出到 {task_dir}/output/{pdf名}/auto/。
+常驻 worker 进程（worker.py）处理任务：动态攒 batch 解析 + 逐个合并导出。
+服务端用 multiprocessing.Queue 发任务、收结果；线程监听结果更新任务状态。
 """
-import json
 import logging
-import os
+import multiprocessing
 import shutil
-import subprocess
 import threading
 import time
 import uuid
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from config import settings
+from worker import worker_loop
 
 logger = logging.getLogger(__name__)
-
-FULL_PIPELINE_SH = str(Path(__file__).resolve().parent / 'full_pipeline.sh')
 
 
 def _now() -> datetime:
@@ -41,7 +37,6 @@ class TaskRecord:
     finished_at: Optional[datetime] = None
     error: Optional[str] = None
     result: Optional[dict] = None
-    future: Optional[Future] = None
 
     def to_brief(self) -> dict:
         return {
@@ -56,40 +51,6 @@ class QueueFullError(Exception):
     pass
 
 
-def _worker_env() -> dict:
-    env = dict(os.environ)
-    env['TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD'] = '1'
-    env['HF_HUB_OFFLINE'] = '1'
-    env['CUDA_VISIBLE_DEVICES'] = settings.gpu
-    return env
-
-
-def _find_doc_out(task_dir: Path) -> Optional[str]:
-    """full_pipeline.sh 输出到 {task_dir}/output/{name}/auto/。"""
-    out_root = task_dir / 'output'
-    if not out_root.is_dir():
-        return None
-    for d in out_root.iterdir():
-        if d.is_dir():
-            auto = d / 'auto'
-            if auto.is_dir():
-                return str(auto)
-    return None
-
-
-def _collect_files(doc_out: str) -> list:
-    """列出 doc_out 下文件（相对路径 + 大小）。"""
-    root = Path(doc_out)
-    files = []
-    for p in sorted(root.rglob('*')):
-        if p.is_file():
-            files.append({
-                'path': str(p.relative_to(root)),
-                'size_bytes': p.stat().st_size,
-            })
-    return files
-
-
 class TaskManager:
     def __init__(self, tasks_root, max_concurrency=1, max_queue=10,
                  ttl_hours=24, cleanup_interval=3600):
@@ -97,11 +58,24 @@ class TaskManager:
         self._tasks_root.mkdir(parents=True, exist_ok=True)
         self._max_queue = max_queue
         self._ttl_hours = ttl_hours
+        self._cleanup_interval = cleanup_interval
         self._lock = threading.Lock()
         self._tasks: dict = {}
-        self._executor = ThreadPoolExecutor(max_workers=max(1, max_concurrency),
-                                            thread_name_prefix='legacy')
-        self._stop = threading.Event()
+        self._stop = multiprocessing.Event()
+
+        # 常驻 worker 进程（1 个，模型加载一次）
+        self._task_queue = multiprocessing.Queue()
+        self._result_queue = multiprocessing.Queue()
+        self._process = multiprocessing.Process(
+            target=worker_loop,
+            args=(self._task_queue, self._result_queue, self._stop),
+            daemon=True,
+        )
+        self._process.start()
+
+        # 结果监听线程
+        threading.Thread(target=self._result_listener, daemon=True).start()
+
         if ttl_hours > 0:
             threading.Thread(target=self._cleanup_loop, daemon=True).start()
 
@@ -125,9 +99,12 @@ class TaskManager:
         return record
 
     def enqueue(self, record: TaskRecord) -> None:
-        fut = self._executor.submit(self._run_task, record)
-        record.future = fut
-        fut.add_done_callback(lambda _f, tid=record.task_id: self._on_done(tid))
+        self._task_queue.put({
+            'task_id': record.task_id,
+            'file_name': record.file_name,
+            'input_path': str(record.input_path),
+            'output_dir': str(record.task_dir / 'output'),
+        })
 
     def get(self, task_id: str) -> Optional[TaskRecord]:
         with self._lock:
@@ -146,17 +123,12 @@ class TaskManager:
         return {'active': running, 'queued': pending, 'total': total}
 
     def cancel(self, task_id: str) -> str:
+        """worker 进程已接管任务，队列中/运行中均无法取消；仅终态可删除。"""
         with self._lock:
             r = self._tasks.get(task_id)
             if not r:
                 return 'not_found'
-            if r.status == 'pending':
-                if r.future is not None and r.future.cancel():
-                    r.status = 'cancelled'
-                    r.finished_at = _now()
-                    return 'cancelled'
-                return 'running'
-            if r.status == 'running':
+            if r.status in ('pending', 'running'):
                 return 'running'
             return 'terminal'
 
@@ -173,53 +145,35 @@ class TaskManager:
 
     def shutdown(self):
         self._stop.set()
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        self._process.join(timeout=5)
 
-    def _run_task(self, record: TaskRecord):
-        with self._lock:
-            if record.status == 'cancelled':
-                return
-            record.status = 'running'
-            record.started_at = _now()
-        log_path = record.task_dir / 'task.log'
-        try:
-            with open(log_path, 'w', encoding='utf-8') as lf:
-                result = subprocess.run(
-                    ['bash', FULL_PIPELINE_SH, str(record.input_path), str(record.task_dir / 'output')],
-                    env=_worker_env(), stdout=lf, stderr=subprocess.STDOUT,
-                )
-            if result.returncode != 0:
-                raise RuntimeError(f'full_pipeline.sh 退出码 {result.returncode}')
-            doc_out = _find_doc_out(record.task_dir)
-            if not doc_out:
-                raise RuntimeError('未找到输出目录 {name}/auto/')
-            summary = {
-                'output_dir': str(record.task_dir / 'output'),
-                'doc_out': doc_out,
-                'files': _collect_files(doc_out),
-            }
-        except Exception as e:
-            logger.error(f'[{record.task_id}] 失败: {e}')
+    # ── 结果监听 ──────────────────────────────────────────────
+    def _result_listener(self):
+        while True:
+            kind, task_id, payload = self._result_queue.get()
             with self._lock:
-                record.status = 'failed'
-                record.error = str(e)
-                record.finished_at = _now()
-            return
-        with self._lock:
-            record.status = 'succeeded'
-            record.result = summary
-            record.finished_at = _now()
-        logger.info(f'[{record.task_id}] 完成')
+                r = self._tasks.get(task_id)
+                if not r:
+                    continue
+                if kind == 'running':
+                    r.status = 'running'
+                    r.started_at = _now()
+                elif kind == 'succeeded':
+                    r.status = 'succeeded'
+                    r.result = payload
+                    r.finished_at = _now()
+                    logger.info(f'[{task_id}] 完成')
+                elif kind == 'failed':
+                    r.status = 'failed'
+                    r.error = payload
+                    r.finished_at = _now()
+                    logger.error(f'[{task_id}] 失败: {payload}')
 
-    def _on_done(self, task_id: str):
-        with self._lock:
-            r = self._tasks.get(task_id)
-            if r:
-                r.future = None
-
+    # ── 清理 ──────────────────────────────────────────────────
     def _cleanup_loop(self):
         ttl_s = self._ttl_hours * 3600
-        while not self._stop.wait(self._cleanup_interval or 3600):
+        while True:
+            time.sleep(self._cleanup_interval or 3600)
             if ttl_s <= 0:
                 continue
             now_ts = time.time()
