@@ -11,12 +11,14 @@
   单个 PDF:
     python client.py doc.pdf --output /save/dir
 
-  文件夹批量（遍历所有 .pdf，批量提交→统一轮询→逐个保存）:
+  文件夹批量（分批：每批 --batch-size 个，处理完拿到结果再上传下一批）:
     python client.py /path/to/pdf_folder --output /save/dir
+    python client.py /path/to/pdf_folder --output /save/dir --batch-size 8
 
   可选参数:
     --url http://10.154.24.43:8001   # 服务地址
-    --timeout 1800                   # 轮询超时秒数
+    --timeout 1800                   # 单个任务轮询超时秒数
+    --batch-size 4                   # 每批上传数量（默认 4）
 """
 import argparse
 import json
@@ -98,12 +100,50 @@ def save_result(url, task_id, doc_out, save_dir):
     return saved
 
 
+def process_batch(url, pdfs, save_root, batch_size=4, timeout=1200):
+    """分批处理：每批上传 batch_size 个，处理完拿到结果再上传下一批。
+
+    避免一次性提交上千个任务撞服务端队列上限（429），
+    并控制同时处理的文档数量。
+    """
+    save_root = Path(save_root).resolve()
+    total = len(pdfs)
+    ok = fail = 0
+    batch_no = 0
+    for start in range(0, total, batch_size):
+        batch_no += 1
+        batch_pdfs = pdfs[start:start + batch_size]
+        print(f'--- 批次 {batch_no}/{ -(-total // batch_size)}: {len(batch_pdfs)} 个 PDF ---')
+
+        # 1. 提交本批（服务端 worker 自动动态攒 batch）
+        tasks = []
+        for pdf in batch_pdfs:
+            task_id = submit(url, str(pdf), pdf.name)
+            tasks.append((pdf.name, task_id))
+            print(f'  提交 {pdf.name} → {task_id}')
+
+        # 2. 等本批全部处理完，取回结果保存
+        for name, task_id in tasks:
+            try:
+                data = wait(url, task_id, timeout)
+                doc_out = data['result']['doc_out']
+                saved = save_result(url, task_id, doc_out, save_root)
+                print(f'  {name}: 完成，保存 {len(saved)} 个文件')
+                ok += 1
+            except Exception as e:
+                print(f'  {name}: 失败 - {e}', file=sys.stderr)
+                fail += 1
+        print(f'--- 批次 {batch_no} 完成 ---')
+    print(f'全部完成: 成功 {ok} / 失败 {fail}，保存目录 {save_root}')
+
+
 def main():
     parser = argparse.ArgumentParser(description='老版本 MinerU 文档处理服务客户端（支持批量）')
     parser.add_argument('file', help='PDF 文件 或 包含 PDF 的文件夹')
     parser.add_argument('-o', '--output', default='./parsed_output', help='结果保存目录')
     parser.add_argument('--url', default=DEFAULT_URL, help=f'服务地址 (默认 {DEFAULT_URL})')
-    parser.add_argument('--timeout', type=int, default=1200, help='轮询超时秒数')
+    parser.add_argument('--timeout', type=int, default=1200, help='单个任务轮询超时秒数')
+    parser.add_argument('--batch-size', type=int, default=4, help='每批上传数量（默认 4）')
     args = parser.parse_args()
 
     path = Path(args.file)
@@ -117,29 +157,8 @@ def main():
         parser.error(f'路径不存在: {path}')
 
     url = args.url.rstrip('/')
-    save_root = Path(args.output).resolve()
-    print(f'共 {len(pdfs)} 个 PDF')
-
-    # 1. 批量提交（服务端 worker 会自动动态攒 batch）
-    tasks = []
-    for pdf in pdfs:
-        task_id = submit(url, str(pdf), pdf.name)
-        tasks.append((pdf.name, task_id))
-        print(f'  提交 {pdf.name} → {task_id}')
-
-    # 2. 统一轮询 + 保存（每个 PDF 按 {文档名}/auto/ 结构保存到 save_root）
-    ok = fail = 0
-    for name, task_id in tasks:
-        try:
-            data = wait(url, task_id, args.timeout)
-            doc_out = data['result']['doc_out']
-            saved = save_result(url, task_id, doc_out, save_root)
-            print(f'{name}: 完成，保存 {len(saved)} 个文件到 {save_root}')
-            ok += 1
-        except Exception as e:
-            print(f'{name}: 失败 - {e}', file=sys.stderr)
-            fail += 1
-    print(f'全部完成: 成功 {ok} / 失败 {fail}，保存目录 {save_root}')
+    print(f'共 {len(pdfs)} 个 PDF，每批 {args.batch_size} 个')
+    process_batch(url, pdfs, args.output, batch_size=args.batch_size, timeout=args.timeout)
 
 
 if __name__ == '__main__':
