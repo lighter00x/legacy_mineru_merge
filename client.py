@@ -92,32 +92,47 @@ def save_result(url, task_id, doc_out, save_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='老版本 MinerU 文档处理服务客户端')
-    parser.add_argument('file', help='PDF 文件路径')
+    parser = argparse.ArgumentParser(description='老版本 MinerU 文档处理服务客户端（支持批量）')
+    parser.add_argument('file', help='PDF 文件 或 包含 PDF 的文件夹')
     parser.add_argument('-o', '--output', default='./parsed_output', help='结果保存目录')
     parser.add_argument('--url', default=DEFAULT_URL, help=f'服务地址 (默认 {DEFAULT_URL})')
     parser.add_argument('--timeout', type=int, default=1200, help='轮询超时秒数')
     args = parser.parse_args()
 
-    file_path = str(Path(args.file).resolve())
-    if not Path(file_path).is_file():
-        parser.error(f'文件不存在: {file_path}')
+    path = Path(args.file)
+    if path.is_file():
+        pdfs = [path]
+    elif path.is_dir():
+        pdfs = sorted(path.glob('*.pdf'))
+        if not pdfs:
+            parser.error(f'文件夹 {path} 下无 PDF 文件')
+    else:
+        parser.error(f'路径不存在: {path}')
 
     url = args.url.rstrip('/')
-    name = Path(file_path).name
-    print(f'提交: {name}')
-    task_id = submit(url, file_path, name)
-    print(f'task_id: {task_id}')
+    save_root = Path(args.output).resolve()
+    print(f'共 {len(pdfs)} 个 PDF')
 
-    data = wait(url, task_id, args.timeout)
-    doc_out = data['result']['doc_out']
-    print(f'解析+合并完成，产物目录: {doc_out}')
+    # 1. 批量提交（服务端 worker 会自动动态攒 batch）
+    tasks = []
+    for pdf in pdfs:
+        task_id = submit(url, str(pdf), pdf.name)
+        tasks.append((pdf.name, task_id))
+        print(f'  提交 {pdf.name} → {task_id}')
 
-    save_dir = Path(args.output).resolve()
-    saved = save_result(url, task_id, doc_out, save_dir)
-    print(f'已保存 {len(saved)} 个文件到: {save_dir}')
-    for p in saved:
-        print(f'  {p}')
+    # 2. 统一轮询 + 保存（每个 PDF 按 {文档名}/auto/ 结构保存到 save_root）
+    ok = fail = 0
+    for name, task_id in tasks:
+        try:
+            data = wait(url, task_id, args.timeout)
+            doc_out = data['result']['doc_out']
+            saved = save_result(url, task_id, doc_out, save_root)
+            print(f'{name}: 完成，保存 {len(saved)} 个文件到 {save_root}')
+            ok += 1
+        except Exception as e:
+            print(f'{name}: 失败 - {e}', file=sys.stderr)
+            fail += 1
+    print(f'全部完成: 成功 {ok} / 失败 {fail}，保存目录 {save_root}')
 
 
 if __name__ == '__main__':
