@@ -71,8 +71,9 @@ def _merge_one(task: dict, parse_tmp: str) -> dict:
     from pipeline import run_pipeline
 
     file_name = task['file_name']          # 含扩展名，如 docA.pdf
+    stem = Path(file_name).stem            # 去扩展名，如 docA
     auto_src = _find_auto(parse_tmp, file_name)
-    doc_out = Path(task['output_dir']) / file_name / 'auto'
+    doc_out = Path(task['output_dir']) / stem / 'auto'
     doc_out.mkdir(parents=True, exist_ok=True)
 
     # 归拢解析产物到 {文件名}/auto/

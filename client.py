@@ -45,10 +45,15 @@ def wait(url, task_id, timeout):
 
 
 def _base_dir(doc_out):
-    """从 doc_out（如 .../output/docA.pdf/auto）提取 mineru 默认前缀 {文件名}/auto。"""
+    """从 doc_out（如 .../output/docA.pdf/auto）提取保存前缀 {文档名}/auto（去掉扩展名）。
+
+    服务端 doc_out 是 mineru 默认结构（带 .pdf 后缀），client 保存时用去后缀的文档名。
+    """
     parts = [p for p in str(doc_out).replace('\\', '/').split('/') if p]
     if len(parts) >= 2:
-        return '/'.join(parts[-2:])
+        name = parts[-2]                       # 如 docA.pdf
+        stem = name.rsplit('.', 1)[0] if '.' in name else name
+        return f'{stem}/auto'
     return ''
 
 
