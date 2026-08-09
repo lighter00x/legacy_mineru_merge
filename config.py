@@ -11,6 +11,13 @@ def _env_int(name: str, default: int) -> int:
     return int(v) if v and v.strip() else default
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    v = os.getenv(name)
+    if v is None:
+        return default
+    return v.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
 @dataclass
 class Settings:
     host: str = "0.0.0.0"
@@ -22,6 +29,7 @@ class Settings:
     max_upload_bytes: int = 200 * 1024 * 1024
     task_ttl_hours: int = 24
     cleanup_interval_seconds: int = 3600
+    delete_after_fetch: bool = False        # True: client 取回 result 后立即删除任务
 
     # 解析/合并进程环境（magic_pdf + BioMiner）
     gpu: str = "4"                          # CUDA_VISIBLE_DEVICES
@@ -46,6 +54,7 @@ def _load() -> Settings:
         gpu=os.getenv("GPU", "4"),
         batch_max_size=_env_int("BATCH_MAX_SIZE", 4),
         batch_max_wait=float(os.getenv("BATCH_MAX_WAIT", "5.0")),
+        delete_after_fetch=_env_bool("DELETE_AFTER_FETCH", False),
     )
 
 

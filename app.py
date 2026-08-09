@@ -190,7 +190,13 @@ def get_result(task_id: str, include_content: bool = True):
                 # 二进制（图片/PDF）：返回 base64，client 可直接保存
                 entry['content_base64'] = base64.b64encode(p.read_bytes()).decode('utf-8')
         files.append(entry)
-    return {'task_id': r.task_id, 'status': r.status, 'doc_out': r.result['doc_out'], 'files': files}
+
+    result = {'task_id': r.task_id, 'status': r.status, 'doc_out': r.result['doc_out'], 'files': files}
+    if settings.delete_after_fetch:
+        # 取回即删模式：返回所有文件后立即删除任务（记录 + 产物目录）
+        logger.info(f'取回即删: 任务 {task_id} 结果已返回，删除任务')
+        task_manager.delete(task_id)
+    return result
 
 
 @app.get('/api/v1/tasks/{task_id}/download/{rel_path:path}')
