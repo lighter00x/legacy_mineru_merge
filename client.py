@@ -1,0 +1,105 @@
+#!/usr/bin/env python
+"""
+老版本 MinerU 文档处理服务客户端。
+
+功能:
+  1. 上传 PDF（multipart）
+  2. 轮询任务直至完成
+  3. 按文件结构把全套产物保存到指定目录
+
+用法:
+  python client.py /path/to/doc.pdf --output /save/dir
+  python client.py /path/to/doc.pdf --url http://10.154.24.43:8001
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import requests
+
+DEFAULT_URL = 'http://10.154.24.43:8001'
+
+
+def submit(url, file_path, name):
+    files = {'file': (name, open(file_path, 'rb'), 'application/pdf')}
+    resp = requests.post(f'{url}/api/v1/tasks', files=files, timeout=60)
+    if resp.status_code not in (200, 202):
+        raise RuntimeError(f'提交失败 [{resp.status_code}]: {resp.text}')
+    return resp.json()['task_id']
+
+
+def wait(url, task_id, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        resp = requests.get(f'{url}/api/v1/tasks/{task_id}', timeout=30)
+        data = resp.json()
+        if data['status'] == 'succeeded':
+            return data
+        if data['status'] == 'failed':
+            raise RuntimeError(f"任务失败: {data.get('error')}")
+        time.sleep(5)
+    raise TimeoutError(f'任务 {timeout}s 内未完成')
+
+
+def save_result(url, task_id, doc_out, save_dir):
+    resp = requests.get(f'{url}/api/v1/tasks/{task_id}/result', timeout=60)
+    resp.raise_for_status()
+    files = resp.json().get('files', [])
+    saved = []
+    for f in files:
+        rel = f['path']
+        safe = [p for p in rel.replace('\\', '/').split('/') if p and p not in ('.', '..')]
+        dest = save_dir.joinpath(*safe)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if 'content' in f:
+            c = f['content']
+            if isinstance(c, (dict, list)):
+                dest.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding='utf-8')
+            else:
+                dest.write_text(str(c), encoding='utf-8')
+        else:
+            fr = requests.get(f'{url}/api/v1/tasks/{task_id}/download/{rel}', timeout=120)
+            fr.raise_for_status()
+            dest.write_bytes(fr.content)
+        saved.append(dest)
+    return saved
+
+
+def main():
+    parser = argparse.ArgumentParser(description='老版本 MinerU 文档处理服务客户端')
+    parser.add_argument('file', help='PDF 文件路径')
+    parser.add_argument('-o', '--output', default='./parsed_output', help='结果保存目录')
+    parser.add_argument('--url', default=DEFAULT_URL, help=f'服务地址 (默认 {DEFAULT_URL})')
+    parser.add_argument('--timeout', type=int, default=1200, help='轮询超时秒数')
+    args = parser.parse_args()
+
+    file_path = str(Path(args.file).resolve())
+    if not Path(file_path).is_file():
+        parser.error(f'文件不存在: {file_path}')
+
+    url = args.url.rstrip('/')
+    name = Path(file_path).name
+    print(f'提交: {name}')
+    task_id = submit(url, file_path, name)
+    print(f'task_id: {task_id}')
+
+    data = wait(url, task_id, args.timeout)
+    doc_out = data['result']['doc_out']
+    print(f'解析+合并完成，产物目录: {doc_out}')
+
+    save_dir = Path(args.output).resolve()
+    saved = save_result(url, task_id, doc_out, save_dir)
+    print(f'已保存 {len(saved)} 个文件到: {save_dir}')
+    for p in saved:
+        print(f'  {p}')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as e:
+        print(f'错误: {e}', file=sys.stderr)
+        sys.exit(1)

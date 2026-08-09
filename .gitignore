@@ -1,0 +1,14 @@
+# 环境变量（含 API Key）
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 运行产物
+output/
+*.log
+
+# 服务任务数据
+tasks_root/
