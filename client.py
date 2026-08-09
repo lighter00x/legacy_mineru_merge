@@ -1,15 +1,22 @@
 #!/usr/bin/env python
 """
-老版本 MinerU 文档处理服务客户端。
+老版本 MinerU 文档处理服务客户端（支持单文件/文件夹批量）。
 
 功能:
   1. 上传 PDF（multipart）
-  2. 轮询任务直至完成
-  3. 按文件结构把全套产物保存到指定目录
+  2. 轮询任务直至完成（服务端自动动态攒 batch）
+  3. 按 {文档名}/auto/ 结构把全套产物保存到本地
 
 用法:
-  python client.py /path/to/doc.pdf --output /save/dir
-  python client.py /path/to/doc.pdf --url http://10.154.24.43:8001
+  单个 PDF:
+    python client.py doc.pdf --output /save/dir
+
+  文件夹批量（遍历所有 .pdf，批量提交→统一轮询→逐个保存）:
+    python client.py /path/to/pdf_folder --output /save/dir
+
+  可选参数:
+    --url http://10.154.24.43:8001   # 服务地址
+    --timeout 1800                   # 轮询超时秒数
 """
 import argparse
 import json
