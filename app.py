@@ -11,6 +11,7 @@
   DELETE /api/v1/tasks/{id}      取消/删除
   GET    /healthz
 """
+import base64
 import json
 import logging
 import os
@@ -177,12 +178,17 @@ def get_result(task_id: str, include_content: bool = True):
             continue
         rel = str(p.relative_to(doc_out))
         entry = {'path': rel, 'size_bytes': p.stat().st_size}
-        if include_content and p.suffix.lower() in _TEXT_EXTS:
-            try:
-                raw = p.read_text(encoding='utf-8', errors='replace')
-                entry['content'] = json.loads(raw) if p.suffix.lower() == '.json' else raw
-            except Exception:
-                pass
+        if include_content:
+            if p.suffix.lower() in _TEXT_EXTS:
+                # 文本/JSON：直接返回内容
+                try:
+                    raw = p.read_text(encoding='utf-8', errors='replace')
+                    entry['content'] = json.loads(raw) if p.suffix.lower() == '.json' else raw
+                except Exception:
+                    pass
+            else:
+                # 二进制（图片/PDF）：返回 base64，client 可直接保存
+                entry['content_base64'] = base64.b64encode(p.read_bytes()).decode('utf-8')
         files.append(entry)
     return {'task_id': r.task_id, 'status': r.status, 'doc_out': r.result['doc_out'], 'files': files}
 

@@ -45,7 +45,7 @@ def wait(url, task_id, timeout):
 
 
 def save_result(url, task_id, doc_out, save_dir):
-    resp = requests.get(f'{url}/api/v1/tasks/{task_id}/result', timeout=60)
+    resp = requests.get(f'{url}/api/v1/tasks/{task_id}/result', timeout=120)
     resp.raise_for_status()
     files = resp.json().get('files', [])
     saved = []
@@ -55,12 +55,18 @@ def save_result(url, task_id, doc_out, save_dir):
         dest = save_dir.joinpath(*safe)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if 'content' in f:
+            # 文本/JSON：直接写内容
             c = f['content']
             if isinstance(c, (dict, list)):
                 dest.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding='utf-8')
             else:
                 dest.write_text(str(c), encoding='utf-8')
+        elif 'content_base64' in f:
+            # 二进制（图片/PDF）：base64 解码保存
+            import base64
+            dest.write_bytes(base64.b64decode(f['content_base64']))
         else:
+            # 兜底：经 /download 下载
             fr = requests.get(f'{url}/api/v1/tasks/{task_id}/download/{rel}', timeout=120)
             fr.raise_for_status()
             dest.write_bytes(fr.content)
