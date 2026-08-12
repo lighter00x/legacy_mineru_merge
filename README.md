@@ -1,12 +1,12 @@
 # legacy_mineru_merge
 
-老版本 MinerU（magic_pdf 1.3.10 + BioMiner 模型）文档解析 + VLM 页内/跨页合并流水线，提供 HTTP 服务对外调用。
+老版本 MinerU（magic_pdf 1.3.10 + 专属模型权重）文档解析 + VLM 页内/跨页合并流水线，提供 HTTP 服务对外调用。
 
 > 与 `doc_operation`（新版 MinerU 3.1.15）完全独立。
 
 ## 功能
 
-- **解析**：magic_pdf 老版本 + BioMiner 模型（`/home/xq/rag/models/BioMiner-MinerU-Model`）
+- **解析**：magic_pdf 老版本 + 专属模型权重（下载见下文）
 - **页内合并**：VLM（Qwen3.6-27B）判断图表/表格 + 表头合并，优化 prompt + 结构化输出
 - **跨页合并**：跨页图表检测 + 拼接，VLM 输入图缩小适配上下文
 - **导出**：Markdown / 画框 PDF / Layout JSON
@@ -16,23 +16,22 @@
 ## 环境
 
 - conda env：`mineru`（torch 2.9.0+cu128, transformers 4.51.3, magic_pdf 1.3.10, fastapi）
-- 模型：`/home/xq/rag/models/BioMiner-MinerU-Model/mineru_old_version_models`（`~/magic-pdf.json` 已配置）
-- VLM：`legacy_mineru_merge/.env`（`VLM_BASE_URL` / `VLM_MODEL` / `VLM_API_KEY`）
+- 模型权重：见下方「模型下载」章节
+- VLM：项目 `.env`（`VLM_BASE_URL` / `VLM_MODEL` / `VLM_API_KEY`）
 
-## 模型下载（BioMiner 老版本 MinerU 权重）
+## 模型下载（老版本 MinerU 专属权重）
 
-huggingface.co 官方在国内常被阻断，脚本通过 hf-mirror 镜像下载，支持断点续传：
+huggingface.co 官方在国内常被阻断，`download_models.py` 通过 hf-mirror 镜像下载，支持断点续传：
 
 ```bash
-python download_biominer.py
-# 默认下载到 /home/xq/rag/models/BioMiner-MinerU-Model
-# 可用 -o 指定其他目录
+python download_models.py
+# 默认下载目录见脚本内 DEFAULT_DEST；可用 -o 指定其他目录
 ```
 
-下载完成后，把 `~/magic-pdf.json` 的 `models-dir` 指向 `<output>/mineru_old_version_models`：
+下载完成后，把 `~/magic-pdf.json` 的 `models-dir` 指向模型根目录下的 `mineru_old_version_models`：
 
 ```json
-{ "models-dir": "/home/xq/rag/models/BioMiner-MinerU-Model/mineru_old_version_models" }
+{ "models-dir": "<模型根目录>/mineru_old_version_models" }
 ```
 
 ## 命令行完整流水线
@@ -88,8 +87,9 @@ bash start.sh            # 0.0.0.0:8001（mineru 环境，常驻 worker + 动态
 # 单个 PDF（自动提交→轮询→保存）
 python client.py doc.pdf --output /save/dir
 
-# 文件夹批量
+# 文件夹批量（分批：每批 --batch-size 个，处理完拿结果再传下一批）
 python client.py /path/to/pdf_folder --output /save/dir
+python client.py /path/to/pdf_folder --output /save/dir --batch-size 8
 
 # 其他机器（拷贝 client.py + pip install requests）
 python client.py doc.pdf --output /save/dir --url http://10.154.24.43:8001
@@ -105,4 +105,9 @@ python client.py doc.pdf --output /save/dir --url http://10.154.24.43:8001
 
 ## 依赖
 
-`requests`（client）、`fastapi/uvicorn/python-multipart`（服务）、`PIL/pdf2image/reportlab/pypdf`（合并导出）——mineru 环境已装。
+见 `requirements.txt`（带版本号）。安装说明在文件头。
+
+其他前置：
+- 系统需 `poppler`（pdf2image 用）
+- 模型权重下载见上文
+- `~/magic-pdf.json` 配置 `models-dir` 指向模型根目录

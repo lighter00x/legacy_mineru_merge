@@ -1,13 +1,13 @@
 #!/usr/bin/env python
 """
-下载老版本 MinerU 的 BioMiner 专属模型权重（jiaxianustc/BioMiner-MinerU-Model）。
+下载老版本 MinerU 的专属模型权重（通过 hf-mirror 镜像，仓库见下方 REPO 常量）。
 
 通过 hf-mirror.com 镜像下载（huggingface.co 官方在国内常被阻断）。
 支持断点续传（已存在的文件跳过；半截的 .part 重下）。
 
 用法:
-  python download_biominer.py                       # 默认下载到 /home/xq/rag/models/BioMiner-MinerU-Model
-  python download_biominer.py --output /custom/dir
+  python download_models.py                       # 默认下载目录见脚本内 DEFAULT_DEST
+  python download_models.py --output /custom/dir
 
 下载完成后，模型目录结构与 ~/magic-pdf.json 的 models-dir 对应:
   <output>/mineru_old_version_models/
@@ -26,7 +26,7 @@ BASE = f"https://hf-mirror.com/{REPO}/resolve/main"
 
 
 def main():
-    parser = argparse.ArgumentParser(description="下载 BioMiner 老版本 MinerU 模型权重")
+    parser = argparse.ArgumentParser(description="下载 老版本 MinerU 模型权重")
     parser.add_argument("-o", "--output", default=DEFAULT_DEST,
                         help=f"下载目标目录 (默认 {DEFAULT_DEST})")
     args = parser.parse_args()
