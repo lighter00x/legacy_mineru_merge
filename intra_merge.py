@@ -232,7 +232,7 @@ def annotate_merges_on_debug(layout: list, debug_dir: str):
 
 
 def intra_page_merge(layout: list, pdf_images, images_dir: str, confirmed_images_dir: str,
-                     confirmed_img_prefix: str = 'confirmed_images',
+                     confirmed_img_prefix: str = 'merged_images',
                      base_url=None, model_name=None, api_key=None,
                      debug_dir=None, skip_vlm=False):
     """VLM 页内合并：复用原版 vlm_correct_layout。

@@ -12,7 +12,7 @@
        │                          caption/footnote 已预合并到 body 块的 sub_blocks 中
        ▼
   vlm_correct_layout (可选)    → 合并后 layout JSON
-       │                          - 合并产生的 body 块: 新 bbox + confirmed_img_path + merged_from
+       │                          - 合并产生的 body 块: 新 bbox + merged_img_path + merged_from
        │                          - 被合并的子块: belong_to 指向父块的 confirmed_index
        │                          - 未参与合并的 image/table body: img_path 复制到 confirmed_images/
        │                          - 所有非子块获得连续的 confirmed_index
@@ -781,7 +781,7 @@ def _apply_merge_groups(
     合并策略:
       多元素分组 [i,j,k]:
         1. 在首次遇到分组成员的位置插入合并 body 块
-           (bbox = 并集, caption_text/footnote_text = 各成员拼接, confirmed_img_path = 裁剪图)
+           (bbox = 并集, caption_text/footnote_text = 各成员拼接, merged_img_path = 裁剪图)
            合并块: detailed_index = None (synthetic 块无原始 index)
         2. 原始子块全部保留在列表中，紧跟合并块之后
            每个子块保留原始 detailed_index
@@ -886,7 +886,7 @@ def _apply_merge_groups(
                 'caption_text': '\n'.join(caption_texts),
                 'footnote_text': '\n'.join(footnote_texts),
                 'img_path': confirmed_img_rel,
-                'confirmed_img_path': confirmed_img_rel,
+                'merged_img_path': confirmed_img_rel,
                 'merged_from': list(sorted(key)),
                 'sub_blocks': all_sub_blocks,
             }
@@ -913,7 +913,7 @@ def _apply_merge_groups(
 
 def _sync_unmerged_images(layout_json, images_dir, confirmed_images_dir,
                           confirmed_img_prefix, pdf_images=None):
-    """对没有 belong_to 且没有 confirmed_img_path 的 image_body/table_body 块，
+    """对没有 belong_to 且没有 merged_img_path 的 image_body/table_body 块，
     根据扩展 bbox 从 PDF 页面图像重新裁剪并保存到 confirmed_images_dir。
     无 pdf_images 时回退为从 images_dir 复制原文件。"""
     os.makedirs(confirmed_images_dir, exist_ok=True)
@@ -926,7 +926,7 @@ def _sync_unmerged_images(layout_json, images_dir, confirmed_images_dir,
         for blk in page_data.get('para_blocks', []):
             if 'belong_to' in blk:
                 continue
-            if blk.get('confirmed_img_path'):
+            if blk.get('merged_img_path'):
                 continue
 
             blk_type = _to_type_str(blk.get('type', ''))
@@ -951,8 +951,8 @@ def _sync_unmerged_images(layout_json, images_dir, confirmed_images_dir,
                 crop_name = _hash_crop_name(page_idx, bbox)
                 crop_path = os.path.join(confirmed_images_dir, crop_name)
                 _crop_from_pdf_page(page_image, pixel_bbox, crop_path)
-                blk['confirmed_img_path'] = f"{confirmed_img_prefix}/{crop_name}"
-                blk['img_path'] = blk['confirmed_img_path']
+                blk['merged_img_path'] = f"{confirmed_img_prefix}/{crop_name}"
+                blk['img_path'] = blk['merged_img_path']
                 cropped_count += 1
                 std_logger.debug('页面 %s: 重新裁剪未合并图像 bbox=%s -> %s',
                                  page_idx, bbox, crop_path)
@@ -969,7 +969,7 @@ def _sync_unmerged_images(layout_json, images_dir, confirmed_images_dir,
                     std_logger.debug('页面 %s: 复制未合并图像 %s -> %s', page_idx, src_full, dst_full)
                 else:
                     std_logger.warning(f'源图像不存在，跳过: {src_full}')
-                blk['confirmed_img_path'] = f"{confirmed_img_prefix}/{src_filename}"
+                blk['merged_img_path'] = f"{confirmed_img_prefix}/{src_filename}"
 
     std_logger.info('未合并图像处理完成: cropped=%d, confirmed_dir=%s', cropped_count, confirmed_images_dir)
 
@@ -981,7 +981,7 @@ def vlm_correct_layout(
     pdf_images: list,
     images_dir: str,
     confirmed_images_dir: str,
-    confirmed_img_prefix: str = 'confirmed_images',
+    confirmed_img_prefix: str = 'merged_images',
     vllm_base_url: str = 'http://localhost:8000/v1',
     vllm_model: str = 'Qwen/Qwen2.5-VL-72B-Instruct',
     api_key: str = 'EMPTY',
@@ -1308,7 +1308,7 @@ def _concat_images_vertical(img_paths: list, out_dir: str = '') -> str:
 
     # 保存到 out_dir/confirmed_images/ (与其他 confirmed 图像一致)
     if out_dir:
-        save_dir = os.path.join(out_dir, 'confirmed_images')
+        save_dir = os.path.join(out_dir, 'merged_images')
         os.makedirs(save_dir, exist_ok=True)
         hash_name = 'concat_' + hashlib.sha256(','.join(img_paths).encode()).hexdigest()[:12] + '.jpg'
         save_path = os.path.join(save_dir, hash_name)
@@ -1344,7 +1344,7 @@ def export_layout_markdown(layout_json: list,
     Args:
         mode:
           'detailed'  → 输出全部原始块 (含 sub_blocks 展开)，图像路径来自 img_path (images/)
-          'confirmed' → 跳过 belong_to 子块，图像路径来自 confirmed_img_path (confirmed_images/)
+          'confirmed' → 跳过 belong_to 子块，图像路径来自 merged_img_path (confirmed_images/)
                         caption_text/footnote_text 直接从合并块读取
     """
     all_lines = []
@@ -1362,7 +1362,7 @@ def export_layout_markdown(layout_json: list,
 
             # 选择图像路径 (支持逗号分隔的多路径)
             if mode == 'confirmed':
-                img_path = blk.get('confirmed_img_path', '') or blk.get('img_path', '')
+                img_path = blk.get('merged_img_path', '') or blk.get('img_path', '')
             else:
                 img_path = blk.get('img_path', '')
 
@@ -1490,7 +1490,7 @@ def build_confirmed_image_page_map(layout_json: list) -> Dict[str, int]:
             if blk_type not in ('image_body', 'table_body'):
                 continue
 
-            img_path = (blk.get('confirmed_img_path', '') or blk.get('img_path', '')).strip()
+            img_path = (blk.get('merged_img_path', '') or blk.get('img_path', '')).strip()
             if not img_path:
                 continue
 
@@ -1560,7 +1560,7 @@ if __name__ == '__main__':
     parser.add_argument('-o', '--output', default='', help='输出 JSON 文件名')
     parser.add_argument('--img-prefix', default='images',
                         help='原始图片路径前缀 (默认 images)')
-    parser.add_argument('--confirmed-prefix', default='confirmed_images',
+    parser.add_argument('--confirmed-prefix', default='merged_images',
                         help='合并后图片路径前缀 (默认 confirmed_images)')
     parser.add_argument('--no-pdf', action='store_true', help='禁用 PDF 导出')
     parser.add_argument('--no-md', action='store_true', help='禁用 Markdown 导出')

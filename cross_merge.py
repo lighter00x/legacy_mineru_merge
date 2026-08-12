@@ -39,7 +39,7 @@ def _shrink_images(images, max_width: int = CROSS_VLM_MAX_WIDTH):
 
 
 def cross_page_merge(layout: list, pdf_images, confirmed_images_dir: str,
-                     confirmed_img_prefix: str = 'confirmed_images',
+                     confirmed_img_prefix: str = 'merged_images',
                      base_url=None, model_name=None, api_key=None,
                      debug_dir=None):
     """VLM 跨页合并：原版逻辑 + VLM 输入图缩小。"""

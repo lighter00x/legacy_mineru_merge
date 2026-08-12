@@ -21,7 +21,7 @@ Index 处理策略:
     - type: image_body / table_body
     - bbox: 使用第一个页面元素的 bbox
     - img_path: 逗号分隔的来源路径
-    - confirmed_img_path: 垂直拼接后的图像路径
+    - merged_img_path: 垂直拼接后的图像路径
     - text: 拼接所有参与块的 text/caption_text/footnote_text
     - merged_from_cross: [{page, index, confirmed_index, detailed_index, type}, ...]
     - page_idx: 序列第一个页面的 page_idx
@@ -720,8 +720,8 @@ def _img_path_to_md(img_path: str, out_path: str = '') -> str:
     if out_path:
         concat_ref = _concat_images_vertical(
             paths,
-            os.path.join(out_path, 'confirmed_images'),
-            'confirmed_images',
+            os.path.join(out_path, 'merged_images'),
+            'merged_images',
             'md_export',
         )
         if concat_ref:
@@ -741,7 +741,7 @@ def export_cross_page_markdown(layout_json: list, out_path: str,
 
             blk_type = _to_type_str(blk.get('type', ''))
             text = str(blk.get('text', '') or '').strip()
-            img_path = str(blk.get('confirmed_img_path', '') or blk.get('img_path', '') or '').strip()
+            img_path = str(blk.get('merged_img_path', '') or blk.get('img_path', '') or '').strip()
             md_line = ''
 
             if blk_type == 'title':
@@ -873,13 +873,13 @@ def execute_cross_page_merge(
     page_sequence: List[int],
     pdf_images: list,
     confirmed_images_dir: str,
-    confirmed_img_prefix: str = 'confirmed_images',
+    confirmed_img_prefix: str = 'merged_images',
 ) -> list:
     """执行跨页元素合并。
 
     策略:
       1. 不新增/删除原始块，将跨页合并信息写入最靠前的参与块
-      2. 参与块的图像在 confirmed_images 中垂直拼接，作为主块 confirmed_img_path
+      2. 参与块的图像在 confirmed_images 中垂直拼接，作为主块 merged_img_path
       3. 文本统一拼接到主块 text 字段，同时保留 caption_text/footnote_text
       4. 后续参与块保留在原页面，添加 belong_to_cross 指向主块
 
@@ -980,7 +980,7 @@ def execute_cross_page_merge(
         # 收集合并信息
         merged_htmls = []
         merged_img_paths = []
-        source_confirmed_img_paths = []
+        source_merged_img_paths = []
         caption_texts = []
         footnote_texts = []
         all_texts = []
@@ -1015,7 +1015,7 @@ def execute_cross_page_merge(
 
             # 优先使用页内合并后的 confirmed 图像；没有则回退原图，再没有则裁剪 bbox。
             original_img_refs = _split_image_paths(blk.get('img_path', ''))
-            confirmed_refs = _split_image_paths(blk.get('confirmed_img_path', ''))
+            confirmed_refs = _split_image_paths(blk.get('merged_img_path', ''))
             _extend_unique(merged_img_paths, original_img_refs)
 
             usable_refs = [
@@ -1035,7 +1035,7 @@ def execute_cross_page_merge(
                 if crop_ref:
                     usable_refs = [crop_ref]
 
-            _extend_unique(source_confirmed_img_paths, usable_refs)
+            _extend_unique(source_merged_img_paths, usable_refs)
 
             # 记录来源
             merged_from_list.append({
@@ -1051,7 +1051,7 @@ def execute_cross_page_merge(
             for item in merged_from_list
         )
         concat_img_path = _concat_images_vertical(
-            source_confirmed_img_paths,
+            source_merged_img_paths,
             confirmed_images_dir,
             confirmed_img_prefix,
             merge_key,
@@ -1063,14 +1063,14 @@ def execute_cross_page_merge(
         main_blk['page_idx'] = first_page_idx
         main_blk['parent_type'] = parent_type
         main_blk['cross_page_merged'] = True
-        main_blk['cross_page_body_image_paths'] = source_confirmed_img_paths
+        main_blk['cross_page_body_image_paths'] = source_merged_img_paths
         main_blk['merged_from_cross'] = merged_from_list
         main_blk['caption_text'] = _join_unique_text(caption_texts)
         main_blk['footnote_text'] = _join_unique_text(footnote_texts)
         main_blk['text'] = _join_unique_text(all_texts)
         main_blk['sub_blocks'] = all_sub_blocks
         if concat_img_path:
-            main_blk['confirmed_img_path'] = concat_img_path
+            main_blk['merged_img_path'] = concat_img_path
             main_blk['img_path'] = concat_img_path
         elif merged_img_paths:
             main_blk['img_path'] = ','.join(merged_img_paths)
@@ -1192,7 +1192,7 @@ def _find_block_by_index(page: dict, index_value, prefer_confirmed: bool = True)
 def normalize_existing_cross_page_merges(
     layout_json: list,
     confirmed_images_dir: str,
-    confirmed_img_prefix: str = 'confirmed_images',
+    confirmed_img_prefix: str = 'merged_images',
 ) -> list:
     """兼容旧跨页结果，补齐主块/子块字段并生成单个垂直拼接图。"""
     page_idx_to_layout = {p.get('page_idx'): p for p in layout_json}
@@ -1206,22 +1206,22 @@ def normalize_existing_cross_page_merges(
 
             blk['cross_page_merged'] = True
 
-            if _split_image_paths(blk.get('confirmed_img_path', '')):
+            if _split_image_paths(blk.get('merged_img_path', '')):
                 merge_key = ';'.join(
                     f'{src.get("page")}:{src.get("confirmed_index", src.get("index"))}:{src.get("detailed_index")}'
                     for src in merged_sources
                 )
                 concat_ref = _concat_images_vertical(
-                    _split_image_paths(blk.get('confirmed_img_path', '')),
+                    _split_image_paths(blk.get('merged_img_path', '')),
                     confirmed_images_dir,
                     confirmed_img_prefix,
                     merge_key,
                 )
                 if concat_ref:
                     blk['cross_page_body_image_paths'] = _split_image_paths(
-                        blk.get('confirmed_img_path', '')
+                        blk.get('merged_img_path', '')
                     )
-                    blk['confirmed_img_path'] = concat_ref
+                    blk['merged_img_path'] = concat_ref
                     blk['img_path'] = concat_ref
 
             main_page = page_idx
@@ -1282,7 +1282,7 @@ def cross_page_merge(
     layout_json: list,
     pdf_images: list,
     confirmed_images_dir: str,
-    confirmed_img_prefix: str = 'confirmed_images',
+    confirmed_img_prefix: str = 'merged_images',
     base_url: str = VLM_BASE_URL,
     model_name: str = VLM_MODEL,
     api_key: str = VLM_API_KEY,
@@ -1453,7 +1453,7 @@ def full_merge_pipeline(
     vllm_model: str = VLM_MODEL,
     api_key: str = VLM_API_KEY,
     img_prefix: str = 'images',
-    confirmed_prefix: str = 'confirmed_images',
+    confirmed_prefix: str = 'merged_images',
     # 跨页合并参数
     cross_page_base_url: str = None,
     cross_page_model: str = None,
@@ -1584,7 +1584,7 @@ def main():
     parser.add_argument('--pdf', default=None, help='PDF 文件路径 (默认自动查找)')
     parser.add_argument('--img-prefix', default='images',
                         help='原始图片路径前缀 (默认 images)')
-    parser.add_argument('--confirmed-prefix', default='confirmed_images',
+    parser.add_argument('--confirmed-prefix', default='merged_images',
                         help='合并后图片路径前缀 (默认 confirmed_images)')
     parser.add_argument('--no-pdf', action='store_true', help='禁用跨页 confirmed PDF 导出')
     parser.add_argument('--no-md', action='store_true', help='禁用跨页 confirmed Markdown 导出')

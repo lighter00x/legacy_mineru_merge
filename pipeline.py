@@ -46,6 +46,9 @@ def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = middle_path.stem
+    # middle.json 名为 {文档名}_middle.json → 产物名用纯文档名（去掉 _middle 后缀）
+    if stem.endswith('_middle'):
+        stem = stem[:-len('_middle')]
 
     if not middle_path.exists():
         raise FileNotFoundError(f'middle.json 不存在: {middle_path}')
@@ -71,7 +74,7 @@ def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
     logger.info(f'布局提取完成: {len(layout)} 页')
 
     # 4. 页内合并
-    confirmed_dir = out_dir / 'confirmed_images'
+    confirmed_dir = out_dir / 'merged_images'
     debug_vlm = out_dir / 'debug_vlm_annotated'
     if enable_vlm:
         print('页内合并（VLM）...')
@@ -79,7 +82,7 @@ def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
             layout, pdf_images,
             images_dir=str(middle_path.parent / 'images'),
             confirmed_images_dir=str(confirmed_dir),
-            confirmed_img_prefix='confirmed_images',
+            confirmed_img_prefix='merged_images',
             base_url=vlm_base_url, model_name=vlm_model, api_key=vlm_api_key,
             debug_dir=str(debug_vlm),
         )
@@ -90,7 +93,7 @@ def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
             layout, pdf_images,
             images_dir=str(middle_path.parent / 'images'),
             confirmed_images_dir=str(confirmed_dir),
-            confirmed_img_prefix='confirmed_images',
+            confirmed_img_prefix='merged_images',
             skip_vlm=True,
         )
 
@@ -101,7 +104,7 @@ def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
         layout = cross_page_merge(
             layout, pdf_images,
             confirmed_images_dir=str(confirmed_dir),
-            confirmed_img_prefix='confirmed_images',
+            confirmed_img_prefix='merged_images',
             base_url=vlm_base_url, model_name=vlm_model, api_key=vlm_api_key,
             debug_dir=str(debug_cross),
         )
