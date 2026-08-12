@@ -1,0 +1,45 @@
+# legacy_mineru_merge 依赖（带版本号）
+# 安装说明：
+#   torch/torchvision 为 cu128 版本，需从 PyTorch 源安装（否则 404）:
+#     pip install torch==2.9.0+cu128 torchvision==0.24.0+cu128 \
+#       --index-url https://download.pytorch.org/whl/cu128
+#   其余依赖: pip install -r requirements.txt
+#   （torch 2.9.0+cu128 会自动带 nvidia-cuda-*-cu12 系列）
+
+# ── 解析引擎（老版本 MinerU / magic_pdf）──
+magic-pdf==1.3.10
+torch==2.9.0+cu128
+torchvision==0.24.0+cu128
+transformers==4.51.3
+tokenizers==0.21.4
+ultralytics==8.4.116
+doclayout-yolo==0.0.4
+rapid-table==3.0.2
+onnxruntime==1.23.2
+opencv-python-headless==5.0.0.93
+PyMuPDF==1.24.14
+
+# ── HTTP 服务 ──
+fastapi==0.141.1
+uvicorn==0.52.1
+python-multipart==0.0.32
+pydantic==2.10.6
+
+# ── 合并 / 导出 ──
+pillow==12.3.0
+pdf2image==1.17.0
+reportlab==5.0.0
+pypdf==6.15.0
+requests==2.34.2
+
+# ── 工具（magic_pdf / VLM 运行时依赖）──
+loguru==0.7.3
+numpy==2.2.6
+shapely==2.1.2
+pyclipper==1.4.0
+scipy==1.15.3
+dill==0.4.1
+openai==2.53.0
+ftfy==6.3.1
+sentencepiece==0.2.2
+sacremoses==0.1.1
