@@ -19,6 +19,22 @@
 - 模型：`/home/xq/rag/models/BioMiner-MinerU-Model/mineru_old_version_models`（`~/magic-pdf.json` 已配置）
 - VLM：`legacy_mineru_merge/.env`（`VLM_BASE_URL` / `VLM_MODEL` / `VLM_API_KEY`）
 
+## 模型下载（BioMiner 老版本 MinerU 权重）
+
+huggingface.co 官方在国内常被阻断，脚本通过 hf-mirror 镜像下载，支持断点续传：
+
+```bash
+python download_biominer.py
+# 默认下载到 /home/xq/rag/models/BioMiner-MinerU-Model
+# 可用 -o 指定其他目录
+```
+
+下载完成后，把 `~/magic-pdf.json` 的 `models-dir` 指向 `<output>/mineru_old_version_models`：
+
+```json
+{ "models-dir": "/home/xq/rag/models/BioMiner-MinerU-Model/mineru_old_version_models" }
+```
+
 ## 命令行完整流水线
 
 ```bash
