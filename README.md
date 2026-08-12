@@ -51,7 +51,7 @@ bash full_pipeline.sh /pdf_folder /output_dir
 └── {文档名}/          # 去扩展名
     └── auto/
         ├── {文档名}_middle.json / content_list.json / model.json / md / layout.pdf / spans.pdf / origin.pdf
-        ├── {文档名}_middle_layout.json / _confirmed.md / _confirmed.pdf
+        ├── {文档名}_middle_layout.json / _merged.md / _merged.pdf
         ├── images/  confirmed_images/  debug_vlm_annotated/  debug_cross_page/
 ```
 

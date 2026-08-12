@@ -33,7 +33,7 @@ def setup_logging(level: str = 'INFO'):
 def run_pipeline(middle_json_path: str, pdf_path: str, output_dir: str,
                  enable_vlm: bool = True, enable_cross: bool = True,
                  vlm_base_url: str = None, vlm_model: str = None, vlm_api_key: str = None,
-                 export_mode: str = 'confirmed', dpi: int = 200, log_level: str = 'INFO'):
+                 export_mode: str = 'merged', dpi: int = 200, log_level: str = 'INFO'):
     """完整流水线：老格式 middle.json → 页内合并 → 跨页合并 → 导出。
 
     返回结果 dict。
@@ -145,7 +145,7 @@ def main():
     parser.add_argument('--vlm-url', default=None, help='VLM API 地址')
     parser.add_argument('--vlm-model', default=None, help='VLM 模型名')
     parser.add_argument('--vlm-api-key', default=None, help='VLM API Key')
-    parser.add_argument('--export-mode', default='confirmed', choices=['confirmed', 'detailed'])
+    parser.add_argument('--export-mode', default='merged', choices=['merged', 'detailed'])
     parser.add_argument('--dpi', type=int, default=200, help='PDF 渲染 dpi')
     parser.add_argument('--log-level', default='INFO')
     args = parser.parse_args()
