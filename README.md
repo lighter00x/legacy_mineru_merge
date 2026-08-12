@@ -80,6 +80,7 @@ bash start.sh            # 0.0.0.0:8001（mineru 环境，常驻 worker + 动态
 | `TASK_TTL_HOURS` | `24` | 定时清理：任务保留小时数（`0`=禁用） |
 | `DELETE_AFTER_FETCH` | `false` | 取回即删：client 调 result 后立即删除任务 |
 | `MAX_QUEUE` | `10` | 排队上限 |
+| `PRELOAD_MODEL` | `false` | 模型加载模式：`true`=启动预加载（首任务快，启动慢~10-30s），`false`=懒加载 |
 
 ## 客户端
 

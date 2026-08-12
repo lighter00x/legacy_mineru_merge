@@ -132,9 +132,32 @@ def _process_batch(tasks: list, result_queue):
         shutil.rmtree(parse_tmp, ignore_errors=True)
 
 
+def _preload_model():
+    """预加载解析模型（magic_pdf ModelSingleton 缓存，常驻复用）。
+
+    ocr=True 覆盖扫描/混合 PDF（绝大多数）；纯文本 PDF 首次解析会再加载 ocr=False。
+    """
+    from magic_pdf.model.doc_analyze_by_custom_model import custom_model_init
+    logger.info('预加载解析模型（首次约 10-30 秒）...')
+    custom_model_init(ocr=True, show_log=False, lang=None)
+    logger.info('模型预加载完成，常驻复用')
+
+
 def worker_loop(task_queue, result_queue, stop_event):
-    """常驻 worker 主循环。"""
-    logger.info('worker 启动（模型将在首次解析时加载并常驻）')
+    """常驻 worker 主循环。
+
+    模型加载双模式（config.PRELOAD_MODEL）:
+      - True  : 启动时预加载（首任务无需等待模型加载）
+      - False : 懒加载（模型在首次解析时加载并常驻）
+    """
+    if settings.preload_model:
+        logger.info('worker 启动，预加载模型模式...')
+        try:
+            _preload_model()
+        except Exception as e:
+            logger.warning(f'模型预加载失败（首任务时会再加载）: {e}')
+    else:
+        logger.info('worker 启动（懒加载模式：模型在首次解析时加载并常驻）')
     while not stop_event.is_set():
         try:
             first = task_queue.get(timeout=1.0)
