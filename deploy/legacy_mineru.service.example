@@ -1,0 +1,26 @@
+# systemd 服务模板：老版本 MinerU 文档处理服务
+#
+# 部署步骤:
+#   1. 复制本文件到 /etc/systemd/system/legacy_mineru.service
+#   2. 替换占位符: <项目目录> <GPU> <mineru-python>
+#   3. 启用并启动:
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now legacy_mineru
+
+[Unit]
+Description=Legacy MinerU Document Processing Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=<项目目录>
+EnvironmentFile=<项目目录>/.env
+Environment=CUDA_VISIBLE_DEVICES=<GPU>
+Environment=TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+Environment=HF_HUB_OFFLINE=1
+ExecStart=<mineru-python> -m uvicorn app:app --host 0.0.0.0 --port 8001 --workers 1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
